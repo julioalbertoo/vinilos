@@ -294,6 +294,11 @@ button.ghost.danger {
   color: var(--rose-text);
 }
 
+/* Sin «Cambiar de edición», «Borrar» ocupa toda la fila. */
+#detail-owned > [hidden] + button {
+  grid-column: 1 / -1;
+}
+
 .btn-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -56,6 +56,18 @@ export function updateHistoryItem(releaseId, patch) {
   notify({ type: "upsert", item });
 }
 
+// Cambia un disco por otra edición del mismo álbum: ocupa su sitio y conserva la fecha.
+export function replaceInHistory(oldId, entry) {
+  const items = getHistory().filter((item) => item.release_id !== entry.release_id);
+  const index = items.findIndex((item) => item.release_id === oldId);
+  if (index < 0) return;
+  const item = { ...entry, date: items[index].date || new Date().toISOString() };
+  items.splice(index, 1, item);
+  save(items);
+  notify({ type: "remove", ids: [oldId] });
+  notify({ type: "upsert", item });
+}
+
 export function removeFromHistory(releaseId) {
   save(getHistory().filter((item) => item.release_id !== releaseId));
   notify({ type: "remove", ids: [releaseId] });

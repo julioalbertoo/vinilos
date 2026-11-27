@@ -22,7 +22,7 @@ import { testDiscogsConnection, vinylVersions, findCandidates, searchByText, sea
 import { prepareImage } from "./imaging.js";
 import { rankCandidates } from "./scoring.js";
 import { startScanner, describeCameraError } from "./barcode.js";
-import { getHistory, addToHistory, removeFromHistory, clearHistory, updateHistoryItem } from "./history.js";
+import { getHistory, addToHistory, removeFromHistory, clearHistory, updateHistoryItem, replaceInHistory } from "./history.js";
 import { renderGallery, updateSlide } from "./gallery.js";
 import { cachedRelease, rememberRelease, cachedPrices, cachedCheapest, fillDurations, DURATIONS_CHECK, cloudCached, WEEK_MS } from "./details.js";
 import { renderStats, setStatsActive, estimate, priceSource, fillWantPrices, wantPrice, money } from "./stats.js";
@@ -528,7 +528,8 @@ async function fillVersionPills(cards, isCurrent) {
 
 // versions: tarjeta de la lista de ediciones de un álbum (sin «mejor coincidencia»; solo se mira, no se guarda).
 // currentId: la edición de la ficha desde la que se abrió la lista.
-function renderCard(candidate, index, owned, { versions = false, currentId = null } = {}) {
+// changeTo: si se está cambiando la edición de un disco tuyo, qué hacer al elegir esta.
+function renderCard(candidate, index, owned, { versions = false, currentId = null, changeTo = null } = {}) {
   const best = index === 0 && !versions;
   const have = owned.has(String(candidate.id));
   const card = el("article", ["card", best && "card--best", have && "card--owned"].filter(Boolean).join(" "));
@@ -564,6 +565,12 @@ function renderCard(candidate, index, owned, { versions = false, currentId = nul
   select.type = "button";
   select.addEventListener("click", () => (versions ? openDetail(candidate, { returnView: "versions" }) : openDetail(candidate)));
   body.append(select);
+  if (changeTo && String(candidate.id) !== String(currentId)) {
+    const change = el("button", "card-select", "🔁 Es esta la que tengo");
+    change.type = "button";
+    change.addEventListener("click", () => changeTo(candidate));
+    body.append(change);
+  }
 
   const link = el("a", null, "Ver en Discogs ↗");
   link.href = candidate.url;
@@ -1289,8 +1296,10 @@ async function openDetail(candidate, { returnView = "results", reopen = false } 
   detailReturnView = returnView;
   document.getElementById("detail-back").textContent = BACK_LABELS[returnView];
   const savedNote = document.getElementById("detail-saved");
-  savedNote.textContent = "";
-  document.getElementById("detail-delete").hidden = true;
+  savedNote.textContent = detailNote;
+  detailNote = "";
+  document.getElementById("detail-owned").hidden = true;
+  document.getElementById("detail-change").hidden = true;
   document.getElementById("detail-want").hidden = true;
   document.getElementById("detail-versions").hidden = true;
 
@@ -1398,15 +1407,20 @@ async function openDetail(candidate, { returnView = "results", reopen = false } 
     }
   }
 
-  // «Borrar de mis discos» solo aparece si el disco está en tu colección.
+  // «Cambiar de edición» y «Borrar de mis discos» solo aparecen si el disco está en tu colección.
   if (request === detailRequest) {
-    const owned = getHistory().some((item) => String(item.release_id) === String(candidate.id));
-    document.getElementById("detail-delete").hidden = !owned;
+    const owned = getHistory().find((item) => String(item.release_id) === String(candidate.id));
+    document.getElementById("detail-owned").hidden = !owned;
     if (!owned) showWantButton(release || candidate);
     if (release && release.masterId) {
       const button = document.getElementById("detail-versions");
       button.onclick = () => openVersions(release);
       button.hidden = false;
+      if (owned) {
+        const change = document.getElementById("detail-change");
+        change.onclick = () => openVersions(release, { changeFrom: owned.release_id });
+        change.hidden = false;
+      }
     }
   }
 }
@@ -1418,13 +1432,14 @@ const versionsStack = [];
 let versionsTab = "capture";
 let versionsRequest = 0;
 
-async function openVersions(release) {
+// changeFrom: release_id del disco de tu colección que se quiere cambiar por otra edición.
+async function openVersions(release, { changeFrom = null } = {}) {
   // Desde una ficha que no viene de otra lista de ediciones se empieza una pila nueva.
   if (detailReturnView !== "versions") {
     versionsStack.length = 0;
     versionsTab = tabFor("detail") || "capture";
   }
-  const entry = { detail: lastDetail, scroll: window.scrollY, release, data: null };
+  const entry = { detail: lastDetail, scroll: window.scrollY, release, data: null, changeFrom };
   versionsStack.push(entry);
   pushNav();
   drawVersions(entry);
@@ -1465,7 +1480,8 @@ function drawVersions(entry) {
   let allCards = [];
   const showMore = () => {
     const next = items.slice(shown, shown + (shown ? RESULTS_STEP : 20));
-    const cards = next.map((c, i) => ({ candidate: c, card: renderCard(c, shown + i, owned, { versions: true, currentId: release.id }) }));
+    const changeTo = entry.changeFrom != null ? (c) => changeEdition(entry, c) : null;
+    const cards = next.map((c, i) => ({ candidate: c, card: renderCard(c, shown + i, owned, { versions: true, currentId: release.id, changeTo }) }));
     list.append(...cards.map((c) => c.card));
     shown += next.length;
     // Sigue mientras se vea esta lista; «Ver más» continúa con todas las que aún falten.
@@ -1477,8 +1493,49 @@ function drawVersions(entry) {
   };
   more.onclick = showMore;
   const extra = data.total > items.length ? ` (se enseñan las ${items.length} primeras)` : "";
-  summary.textContent = `${name} · ${data.total} ${data.total === 1 ? "edición" : "ediciones"} en vinilo${extra}, de la más común a la menos.`;
+  const how = entry.changeFrom != null ? " Elige la que tienes de verdad." : "";
+  summary.textContent = `${name} · ${data.total} ${data.total === 1 ? "edición" : "ediciones"} en vinilo${extra}, de la más común a la menos.${how}`;
   showMore();
+}
+
+// Texto que enseña la próxima ficha al abrirse (p. ej. tras cambiar de edición).
+let detailNote = "";
+
+// Cambia el disco de tu colección por otra edición del álbum, tras dos confirmaciones, y enseña su ficha.
+async function changeEdition(entry, candidate) {
+  const old = getHistory().find((i) => String(i.release_id) === String(entry.changeFrom));
+  if (!old) return;
+  const what = [candidate.year, countryWithFlag(candidate.country), candidate.label, candidate.catno].filter(Boolean).join(" · ");
+  if (!window.confirm(`¿Cambiar tu «${old.title}» por esta edición?\n${what}`)) return;
+  const where = cloudSignedIn ? " También se cambiará en la nube." : "";
+  if (!window.confirm(`¿Seguro? La edición que tenías se quitará de tu colección y se pondrá esta.${where}`)) return;
+  let release = null;
+  try {
+    release = await cachedRelease(candidate.id, getDiscogsToken());
+  } catch {
+    // Sin ficha se guarda con lo que trae la lista; el resto se rellena más tarde.
+  }
+  replaceInHistory(old.release_id, {
+    release_id: candidate.id,
+    artist: old.artist,
+    title: release ? release.title : candidate.title || old.title,
+    year: String((release ? release.year : candidate.year) || ""),
+    // Mismo álbum: el año original no cambia.
+    originalYear: old.originalYear,
+    thumb: (release && release.thumb) || candidate.thumb || "",
+    cover: (release && release.image) || "",
+    color: release ? vinylColor(release.formats.map((f) => f.text)) : candidate.color,
+    colorRev: release ? COLOR_REV : undefined,
+    weight: release ? releaseWeight(release) : candidate.weight,
+    discs: release ? releaseDiscs(release) : undefined,
+    speed: release ? releaseSpeed(release) : candidate.speed,
+  });
+  // Al volver, la ficha de la que se vino pasa a ser la de la edición nueva.
+  const newItem = getHistory().find((i) => String(i.release_id) === String(candidate.id));
+  const top = versionsStack.indexOf(entry);
+  if (top >= 0) versionsStack[top] = { ...entry, detail: { candidate: historyItemToCandidate(newItem), returnView: entry.detail ? entry.detail.returnView : "collection" } };
+  detailNote = "🔁 Edición cambiada en tu colección";
+  navBack();
 }
 
 function versionsBack() {
@@ -1982,7 +2039,7 @@ function showAlbumLoading(album, name, returnView) {
   detailReturnView = returnView;
   document.getElementById("detail-back").textContent = BACK_LABELS[returnView];
   document.getElementById("detail-saved").textContent = "";
-  for (const id of ["detail-delete", "detail-want", "detail-versions"]) document.getElementById(id).hidden = true;
+  for (const id of ["detail-owned", "detail-want", "detail-versions"]) document.getElementById(id).hidden = true;
   renderDetail({
     artist: name || "",
     artists: [],
