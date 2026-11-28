@@ -3,7 +3,9 @@ import { cachedRelease, rememberRelease } from "./details.js";
 import { locateLabel } from "./ai.js";
 import { getHistory, updateHistoryItem } from "./history.js";
 
-const MAX_PHOTOS = 8;
+// Discogs suele poner la galleta al final (después de la carpeta, el interior y las fundas), así que
+// hay que mirar todas las fotos: con solo las 8 primeras se escapaban ediciones con 10 o más.
+const MAX_PHOTOS = 24;
 let running = false;
 let stopRequested = false;
 
@@ -36,9 +38,10 @@ async function toDataUrl(url) {
 
 // Galleta ya resuelta: encontrada, o confirmado que no hay foto. Las marcas "none" sin motivo
 // vienen de la v1.6.0, que fallaba sin decir por qué, y las que no llevan checkedMain, de antes de
-// la v1.18.0, que no miraba la edición principal: se vuelven a buscar.
+// la v1.18.0, que no miraba la edición principal: se vuelven a buscar. Igual las que no llevan
+// allPhotos, de antes de la v1.87.1, que solo miraba las 8 primeras fotos.
 function isResolved(item) {
-  return Boolean(item.label && (item.label.src || (item.label.reason && item.label.checkedMain)));
+  return Boolean(item.label && (item.label.src || (item.label.reason && item.label.checkedMain && item.label.allPhotos)));
 }
 
 // Busca la galleta entre las fotos de una edición.
@@ -84,7 +87,7 @@ async function findLabel(release, aiKey, discogsToken) {
   } catch (err) {
     return { error: `Discogs (edición principal): ${err && err.message ? err.message : err}`, stop: err && err.authError };
   }
-  if (!mainId) return { label: { none: true, reason: own.none, checkedMain: true } };
+  if (!mainId) return { label: { none: true, reason: own.none, checkedMain: true, allPhotos: true } };
   let main;
   try {
     main = await cachedRelease(mainId, discogsToken);
@@ -94,7 +97,7 @@ async function findLabel(release, aiKey, discogsToken) {
   const other = await findInPhotos(main, aiKey);
   if (other.label) return { label: { ...other.label, fromRelease: mainId } };
   if (other.error) return other;
-  return { label: { none: true, reason: "ni esta edición ni la principal en vinilo tienen foto de la galleta", checkedMain: true } };
+  return { label: { none: true, reason: "ni esta edición ni la principal en vinilo tienen foto de la galleta", checkedMain: true, allPhotos: true } };
 }
 
 // Discos cuya galleta se está buscando ahora desde su ficha: la búsqueda de fondo se los salta.
