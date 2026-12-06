@@ -139,13 +139,25 @@ export function vinylBackground(text) {
 
 // Color de cada vinilo de un doble/triple LP. Si el texto nombra un color por disco separado por comas
 // ("Red W/ Black Splatter, Yellow W/ Black Splatter, Green…"), cada uno lleva el suyo; si no, todos el mismo.
-function discColors(text, count) {
+const hasColor = (p) => colorsIn(p.toLowerCase()).length > 0 || /\b(clear|transparent|transparente|crystal)\b/i.test(p);
+
+export function discColors(text, count) {
   const parts = String(text || "")
     .split(/[,;]/)
     .map((p) => p.trim())
-    .filter((p) => colorsIn(p.toLowerCase()).length || /\b(clear|transparent|transparente|crystal)\b/i.test(p));
-  if (parts.length < 2) return Array(count).fill(text || "");
-  return Array.from({ length: count }, (_, i) => parts[i % parts.length]);
+    .filter(hasColor);
+  if (parts.length >= 2) return Array.from({ length: count }, (_, i) => parts[i % parts.length]);
+  // Colores separados por «/», tantos como vinilos: uno por vinilo. Lo que va detrás («w/Black Splatter»)
+  // vale para todos. ("Yellow/Pink/Green/Orange Mix w/Black Splatter" en una caja de 4 LP).
+  if (count > 1) {
+    const m = String(text || "").match(/^(.*?)(\s+(?:w\/|with\b).*)?$/i);
+    const tail = (m[2] || "").trim();
+    const slashed = m[1].replace(/\b(mix|mixed|set)\b/gi, "").split("/").map((p) => p.trim()).filter(Boolean);
+    // "Red/Blue Marbled" o "Black/White Split" son un solo vinilo con dos colores: no se reparten.
+    const blended = /\b(marbled?|swirl|galaxy|split|haze|mezcla|jaspeado|tie-?dye|blend)\b/i.test(slashed.at(-1) || "");
+    if (!blended && slashed.length === count && slashed.every(hasColor)) return slashed.map((p) => (tail ? `${p} ${tail}` : p));
+  }
+  return Array(count).fill(text || "");
 }
 
 // Color de cada vinilo de un disco, uno por vinilo (un doble LP da dos). "" = negro. Para «Datos».

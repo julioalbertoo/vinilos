@@ -23,7 +23,7 @@ import { prepareImage } from "./imaging.js";
 import { rankCandidates } from "./scoring.js";
 import { startScanner, describeCameraError } from "./barcode.js";
 import { getHistory, addToHistory, removeFromHistory, clearHistory, updateHistoryItem, replaceInHistory } from "./history.js";
-import { renderGallery, updateSlide } from "./gallery.js";
+import { renderGallery, updateSlide, discColors, vinylBackground } from "./gallery.js";
 import { cachedRelease, rememberRelease, cachedPrices, cachedCheapest, fillDurations, DURATIONS_CHECK, cloudCached, WEEK_MS } from "./details.js";
 import { renderStats, setStatsActive, estimate, priceSource, fillWantPrices, wantPrice, money } from "./stats.js";
 import { renderArtistIndex, renderArtistPage, hasArtistPage, cleanName as cleanArtistName } from "./artist.js";
@@ -699,6 +699,24 @@ function identifierList(identifiers) {
   return list;
 }
 
+// Si cada vinilo de la caja es de un color distinto, un disquito de cada color con su nombre.
+function discSwatches(release) {
+  const text = vinylColor(release.formats.map((f) => f.text));
+  const count = releaseDiscs(release);
+  if (!text || count < 2) return null;
+  const colors = discColors(text, count);
+  if (new Set(colors).size < 2) return null;
+  const row = el("div", "detail-discs");
+  colors.forEach((c, i) => {
+    const item = el("span", "detail-disc-item");
+    const disc = el("span", "detail-disc");
+    disc.style.background = vinylBackground(c) || "#1b1b1f";
+    item.append(disc, el("span", "detail-disc-name", `${i + 1}. ${c.replace(/\s+(w\/|with\b).*$/i, "")}`));
+    row.append(item);
+  });
+  return row;
+}
+
 function renderDetail(release) {
   const nodes = [];
   if (release.image) {
@@ -718,6 +736,8 @@ function renderDetail(release) {
     nodes.push(el("p", "detail-meta", formatLine(format)));
     if (format.text) nodes.push(el("p", "detail-meta detail-color", `Edición: ${format.text}`));
   }
+  const swatches = discSwatches(release);
+  if (swatches) nodes.push(swatches);
   const speed = releaseSpeed(release);
   if (speed) {
     const row = el("p", "detail-speed-row");

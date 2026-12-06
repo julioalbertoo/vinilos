@@ -778,6 +778,29 @@ input[type="text"]:focus {
   font-weight: 700;
 }
 
+.detail-discs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 8px 0;
+}
+
+.detail-disc-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.detail-disc {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
 .detail-price {
   margin: 16px 0 4px;
   padding: 12px 14px;
