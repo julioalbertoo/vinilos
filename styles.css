@@ -1545,12 +1545,12 @@ input[type="text"]:focus {
     radial-gradient(circle, transparent 0 34%, #111 34.5% 36%, transparent 36.5%),
     repeating-radial-gradient(circle, #1b1b1f 0 1px, #26262c 1px 2.5px);
   box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.6);
-  animation: spin 1.8s linear infinite; /* 33⅓ rpm */
-  animation-play-state: paused;
 }
 
+/* Solo gira el disco del centro. Una animación en pausa en cada disco hacía que Safari guardara
+   en memoria una capa por disco (cientos con la colección entera) y la pestaña se cerraba sola. */
 .gallery-slide.is-selected .gallery-disc {
-  animation-play-state: running;
+  animation: spin 1.8s linear infinite; /* 33⅓ rpm */
 }
 
 /* Vinilo pesado (180 g o más): un canto grueso debajo, como si se viera de lado. Va en una capa
@@ -1815,7 +1815,7 @@ input[type="text"]:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gallery-disc { animation: none; }
+  .gallery-slide.is-selected .gallery-disc { animation: none; }
   .gallery-slide, .gallery-disc-wrap { transition: none; }
   .gallery-slide.is-selected .gallery-disc-wrap[data-anim] { animation: none; }
 }
